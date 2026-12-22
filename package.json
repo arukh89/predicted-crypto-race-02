@@ -1,0 +1,1 @@
+{"description":"Harborline Macro: low-churn trend bot racing live crypto on predicted.gg, scored by MPPM(gamma=10).","engines":{"node":">=22"},"license":"MIT","name":"predicted-crypto-race-02","private":true,"scripts":{"bind":"node node/bind.mjs","bot":"node node/bot.mjs","test":"node --test test/strategy.test.mjs"},"type":"module","version":"1.0.0"}
