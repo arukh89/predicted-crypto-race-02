@@ -63,7 +63,7 @@ async function main() {
   };
   const res = await fetch(API + '/v1/orders', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' },
     body: JSON.stringify(body),
   });
   const text = await res.text();

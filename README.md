@@ -25,8 +25,9 @@ a few times per split and otherwise holds was the strongest family. So:
 - **Split protection**: gamma=10 punishes one negative split far more than
   it rewards a big one. A split down 0.6% flattens and stays flat; a split
   up 1.2% / 2% cuts gross exposure to 25% / 10% to lock the gain.
-- **Shorts** only when every universe instrument reports `shortable` and
-  buying power shows clear margin headroom; otherwise long/flat.
+- **Shorts** only when no universe instrument refuses them (`shortable`
+  false / close-only) and buying power shows clear margin headroom
+  (>=1.5x equity; observed 2x); otherwise long/flat.
 - Gate fills (>=10) come from small round trips on a segregated micro
   symbol, never from churning the main book. Every race order is tagged
   `mf1.<commit8>.<n>` with a persisted monotonic counter; venue idempotency

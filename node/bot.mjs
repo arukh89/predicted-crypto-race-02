@@ -59,7 +59,7 @@ function saveState() {
 async function api(path, options = {}) {
   const res = await fetch(API + path, {
     ...options,
-    headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', ...(options.headers ?? {}) },
+    headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', ...(options.headers ?? {}) },
   });
   const text = await res.text();
   let body = null;
@@ -136,7 +136,7 @@ async function getAccount() {
 
 async function getPositions() {
   const p = await api('/v1/positions');
-  const rows = Array.isArray(p) ? p : p.positions ?? [];
+  const rows = Array.isArray(p) ? p : p.items ?? p.positions ?? [];
   const map = {};
   for (const row of rows) map[row.symbol] = Number(row.qty);
   return map;
@@ -270,7 +270,10 @@ async function main() {
   instruments = await getInstruments();
   const missing = [...UNIVERSE.map((u) => u.symbol), MICRO.symbol].filter((s) => !instruments[s]);
   if (missing.length) log('instruments_missing', { missing });
-  allowShort = UNIVERSE.every((u) => instruments[u.symbol]?.shortable === true);
+  // Live instruments omit shortable/easy_to_borrow entirely (verified
+  // 2026-12-22); Position.qty is documented negative for a short and buying
+  // power is 2x equity, so shorts are allowed unless explicitly refused.
+  allowShort = UNIVERSE.every((u) => instruments[u.symbol] && instruments[u.symbol].shortable !== false && !instruments[u.symbol].close_only);
   const account = await getAccount();
   log('account', { equity: account.equity, cash: account.cash, buyingPower: account.buyingPower, allowShort });
   // Shorting only with clear margin headroom: gross cap is 60% of equity, so
