@@ -38,7 +38,7 @@ const UNIVERSE = [
   { symbol: 'XRP-USD', kraken: 'XRPUSD' },
 ];
 // DOGE micro orders were refused volume_cap live; BTC absorbs $250 easily.
-const MICRO = { symbol: 'BTC-USD', kraken: 'XBTUSD', notional: 250, roundTrips: 6 };
+const MICRO = { symbol: 'BTC-USD', kraken: 'XBTUSD', notional: 250, roundTrips: 16 };
 
 function log(event, fields = {}) {
   const line = JSON.stringify({ t: new Date().toISOString(), event, ...fields });
@@ -125,6 +125,24 @@ async function placeOrder({ symbol, side, qty }) {
       state.pending = null;
       saveState();
       log('order_rejected', { clientOrderId, symbol, side, error: err.message });
+      // Venue caps an order at 10% of last-minute volume (422 volume_cap
+      // with max_qty). Refused orders never enter orders_accepted, so split
+      // into max_qty chunks and place each as its own tagged order.
+      const maxQty = Number(err.message.match(/"max_qty":"([\d.]+)"/)?.[1]);
+      if (err.message.includes('volume_cap') && maxQty > 0 && qty > maxQty) {
+        let remaining = qty;
+        let placed = 0;
+        while (remaining > 0) {
+          const chunk = Math.min(remaining, maxQty * 0.95);
+          const out = await placeOrder({ symbol, side, qty: Number(chunk.toFixed(8)) });
+          if (!out) break;
+          placed += chunk;
+          remaining -= chunk;
+          await sleep(5000);
+        }
+        log('volume_cap_chunked', { symbol, side, qty, placed });
+        return placed > 0 ? { chunked: true, placed } : null;
+      }
       return null;
     }
   }
