@@ -13,7 +13,7 @@
 // and the final flatten before the deadline.
 
 import { readFileSync, writeFileSync, existsSync, appendFileSync } from 'node:fs';
-import { trendSignal, targetWeights, splitGuard, planOrders, CONFIG } from './strategy.mjs';
+import { trendSignal, targetWeights, dipWeights, splitGuard, planOrders, CONFIG } from './strategy.mjs';
 
 const API = process.env.PREDICTED_API_URL ?? process.env.CT_API_URL ?? 'https://api.predicted.gg';
 const KRAKEN = process.env.KRAKEN_API_URL ?? 'https://api.kraken.com';
@@ -37,7 +37,8 @@ const UNIVERSE = [
   { symbol: 'SOL-USD', kraken: 'SOLUSD' },
   { symbol: 'XRP-USD', kraken: 'XRPUSD' },
 ];
-const MICRO = { symbol: 'DOGE-USD', kraken: 'DOGEUSD', notional: 250, roundTrips: 6 };
+// DOGE micro orders were refused volume_cap live; BTC absorbs $250 easily.
+const MICRO = { symbol: 'BTC-USD', kraken: 'XBTUSD', notional: 250, roundTrips: 6 };
 
 function log(event, fields = {}) {
   const line = JSON.stringify({ t: new Date().toISOString(), event, ...fields });
@@ -57,10 +58,22 @@ function saveState() {
 }
 
 async function api(path, options = {}) {
-  const res = await fetch(API + path, {
-    ...options,
-    headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', ...(options.headers ?? {}) },
-  });
+  let res;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(API + path, {
+        ...options,
+        headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', ...(options.headers ?? {}) },
+      });
+      break;
+    } catch (err) {
+      // Transient network failures must not kill the race; orders are
+      // idempotent by client_order_id, so retrying a POST is safe.
+      if (attempt >= 4) throw new Error(`${options.method ?? 'GET'} ${path} fetch failed: ${err.cause?.message ?? err.message}`);
+      log('api_retry', { path, attempt, error: err.cause?.message ?? err.message });
+      await sleep(2000 * (attempt + 1));
+    }
+  }
   const text = await res.text();
   let body = null;
   try { body = JSON.parse(text); } catch { /* keep null */ }
@@ -204,6 +217,11 @@ async function epoch(reason) {
       log('signal', { symbol: u.symbol, ...signals[u.symbol] });
     }
     targets = targetWeights(signals, { allowShort, grossCap: guard });
+    if (Object.values(targets).every((w) => w === 0)) {
+      // No uptrend to ride and shorts are refused: capped dip basket.
+      targets = dipWeights(UNIVERSE.map((u) => u.symbol), guard);
+      log('dip_basket', { targets });
+    }
     log('targets', { targets });
     const positions = await getPositions();
     const orders = planOrders({ equity, prices, positions, targets });
@@ -236,7 +254,7 @@ async function microFills() {
   while (state.microDone < MICRO.roundTrips && Date.now() < DEADLINE - 30 * 60_000) {
     const buy = await placeOrder({ symbol: MICRO.symbol, side: 'buy', qty });
     if (!buy) break;
-    await sleep(3000);
+    await sleep(15000);
     const sell = await placeOrder({ symbol: MICRO.symbol, side: 'sell', qty });
     if (!sell) break;
     state.microDone += 1;
@@ -270,10 +288,9 @@ async function main() {
   instruments = await getInstruments();
   const missing = [...UNIVERSE.map((u) => u.symbol), MICRO.symbol].filter((s) => !instruments[s]);
   if (missing.length) log('instruments_missing', { missing });
-  // Live instruments omit shortable/easy_to_borrow entirely (verified
-  // 2026-12-22); Position.qty is documented negative for a short and buying
-  // power is 2x equity, so shorts are allowed unless explicitly refused.
-  allowShort = UNIVERSE.every((u) => instruments[u.symbol] && instruments[u.symbol].shortable !== false && !instruments[u.symbol].close_only);
+  // Verified live 2026-12-22: crypto is cash-only, short sells are refused
+  // (422 cash_only) despite 2x buying power. Long/flat + dip basket only.
+  allowShort = false;
   const account = await getAccount();
   log('account', { equity: account.equity, cash: account.cash, buyingPower: account.buyingPower, allowShort });
   // Shorting only with clear margin headroom: gross cap is 60% of equity, so

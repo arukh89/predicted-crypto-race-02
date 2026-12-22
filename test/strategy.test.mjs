@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ema, trendSignal, targetWeights, splitGuard, mppmGamma10, planOrders, CONFIG } from '../node/strategy.mjs';
+import { ema, trendSignal, targetWeights, dipWeights, splitGuard, mppmGamma10, planOrders, CONFIG } from '../node/strategy.mjs';
 import { base32Lower, bindNonce } from '../node/bind.mjs';
 
 test('ema of a constant series is the constant', () => {
@@ -43,8 +43,15 @@ test('weak signals stay flat', () => {
 test('split guard: stop, locks, normal', () => {
   assert.equal(splitGuard(-0.01), null);
   assert.equal(splitGuard(0), CONFIG.maxGross);
-  assert.equal(splitGuard(0.015), CONFIG.lockGross1);
-  assert.equal(splitGuard(0.03), CONFIG.lockGross2);
+  assert.equal(splitGuard(0.003), CONFIG.lockGross1);
+  assert.equal(splitGuard(0.006), CONFIG.lockGross2);
+});
+
+test('dip basket is equal weight and respects the gross cap', () => {
+  const w = dipWeights(['BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD']);
+  assert.ok(Math.abs(Object.values(w).reduce((a, b) => a + b, 0) - CONFIG.dipGross) < 1e-12);
+  const locked = dipWeights(['BTC-USD', 'ETH-USD'], CONFIG.lockGross2);
+  assert.ok(Math.abs(Object.values(locked).reduce((a, b) => a + b, 0) - CONFIG.lockGross2) < 1e-12);
 });
 
 test('mppm gamma10 matches hand-computed values', () => {

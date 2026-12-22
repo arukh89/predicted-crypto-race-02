@@ -15,12 +15,19 @@ export const CONFIG = {
   rebalanceBand: 0.10, // fraction of equity; smaller moves are fee churn
   maxGross: 0.60, // total |weight| cap, fraction of equity
   maxPerAsset: 0.35,
-  // Per-split equity guards (split return vs split-start equity).
-  splitStop: -0.006, // flatten and stay flat for the rest of the split
-  profitLock1: 0.012, // above this, cut gross to lockGross1
-  lockGross1: 0.25,
-  profitLock2: 0.02, // above this, cut gross to lockGross2
-  lockGross2: 0.10,
+  // Per-split equity guards (split return vs split-start equity). Thresholds
+  // are tight because the paid cutoff is tiny (rank 25 sat at +0.004% total
+  // return early on 2026-12-22): locking a +0.25% split beats chasing more.
+  splitStop: -0.005, // flatten and stay flat for the rest of the split
+  profitLock1: 0.0025, // above this, cut gross to lockGross1
+  lockGross1: 0.15,
+  profitLock2: 0.005, // above this, cut gross to lockGross2
+  lockGross2: 0.05,
+  // Crypto on the venue is cash-only (short sells refused, verified live),
+  // so a uniform downtrend cannot be shorted. Flat guarantees MPPM < 0 after
+  // fees and no paid place; a capped dip basket keeps convex upside with
+  // the split stop bounding the loss.
+  dipGross: 0.40,
   // A signal must clear this strength (trend gap / daily vol) to take risk.
   minStrength: 0.15,
 };
@@ -85,6 +92,15 @@ export function targetWeights(signals, { allowShort = false, grossCap = CONFIG.m
     const scaled = w * scale;
     weights[symbol] = Math.max(-CONFIG.maxPerAsset, Math.min(CONFIG.maxPerAsset, scaled));
   }
+  return weights;
+}
+
+// Dip-basket targets when no asset trends up: equal weight across the
+// universe at dipGross total, scaled down by any profit-lock gross cap.
+export function dipWeights(symbols, grossCap = CONFIG.maxGross) {
+  const gross = Math.min(CONFIG.dipGross, grossCap);
+  const weights = {};
+  for (const symbol of symbols) weights[symbol] = gross / symbols.length;
   return weights;
 }
 
